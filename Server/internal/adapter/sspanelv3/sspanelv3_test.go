@@ -327,6 +327,36 @@ func TestDeriveSubscriptionPlan(t *testing.T) {
 	}
 }
 
+func TestResolvePermanentExpiry(t *testing.T) {
+	now := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		expire     *time.Time
+		planID     int64
+		wantSkip   bool
+		wantExpire string // 空表示期望 nil
+	}{
+		{"非永久原样返回", &now, 0, false, "2026-11-19T00:00:00Z"},
+		{"永久有套餐 → 2099 上限", nil, 17, false, "2099-12-31T23:59:59Z"},
+		{"永久无套餐 → 只留用户", nil, 0, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expire, skip := resolvePermanentExpiry(tt.expire, tt.planID)
+			if skip != tt.wantSkip {
+				t.Fatalf("skip = %v, want %v", skip, tt.wantSkip)
+			}
+			got := ""
+			if expire != nil {
+				got = expire.Format(time.RFC3339)
+			}
+			if got != tt.wantExpire {
+				t.Errorf("expire = %q, want %q", got, tt.wantExpire)
+			}
+		})
+	}
+}
+
 func TestSubscriptionGroupID(t *testing.T) {
 	if got := subscriptionGroupID(0); got != 0 {
 		t.Errorf("group 0 → %d", got)

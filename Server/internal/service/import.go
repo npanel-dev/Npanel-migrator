@@ -425,6 +425,10 @@ func validateSubscriptionAssignments(
 ) error {
 	trialNeeded := false
 	for _, sub := range subs {
+		// 源端永久订阅只保留用户，不创建订阅，因此不要求套餐/体验套餐映射。
+		if sub.Permanent {
+			continue
+		}
 		if sub.NeedsTrial {
 			trialNeeded = true
 			continue

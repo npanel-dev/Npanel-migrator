@@ -92,13 +92,17 @@ type UserSubscription struct {
 	UUID          string
 	StartTime     time.Time
 	CreatedAt     time.Time
-	// ExpireTime 过期时间。nil 表示源端永久订阅；writer 将其转换为迁移开始时间 + 1 个月。
+	// ExpireTime 过期时间。nil 表示源端永久订阅。
 	ExpireTime    *time.Time
 	TrafficBytes  int64 // 流量上限（字节）
 	UploadBytes   int64 // 已上传
 	DownloadBytes int64 // 已下载
 	// Status 源端状态（0-5 等），由 adapter 映射；writer 按方案 6.3.2 处理 status=4。
 	Status int
+	// Permanent 表示源端为永久订阅（ss-panel 的 2099/3001 远期哨兵）且没有可匹配的目标套餐。
+	// NPanel 没有真正的永久订阅语义：有套餐的永久用户按 2099-12-31 建订阅；
+	// 无套餐的只保留用户，writer 跳过该订阅并记录 SourceID→0 的映射。
+	Permanent bool
 	// NeedsTrial 表示源用户没有有效订阅（无套餐、已过期、流量为 0），
 	// writer 应按迁移任务选择的目标体验套餐创建新订阅。
 	NeedsTrial bool

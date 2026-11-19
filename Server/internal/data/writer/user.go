@@ -24,7 +24,10 @@ func isSplittableBulkError(err error) bool {
 	var dataErr *batchDataError
 	return ent.IsConstraintError(err) ||
 		ent.IsValidationError(err) ||
-		errors.As(err, &dataErr)
+		errors.As(err, &dataErr) ||
+		// 1292/1366/1406 等取值错误同样能在单行层面稳定复现，
+		// 交给二分隔离记录为拒绝行，避免一条脏数据拖垮整批。
+		isIncorrectValueError(err)
 }
 
 // WriteUsers 批量写入用户（user + user_auth_methods）。
@@ -77,8 +80,8 @@ func newUserBuilder(client *ent.Client, u *canonical.User) *ent.ProxyUserCreate 
 		SetNillableAvatar(nilIfEmpty(u.Avatar)).
 		SetNillableReferCode(nilIfEmpty(referCode)).
 		SetNillableTelegram(nilIfZero(u.TelegramID)).
-		SetCreatedAt(u.CreatedAt).
-		SetUpdatedAt(u.UpdatedAt).
+		SetCreatedAt(writableTime(u.CreatedAt)).
+		SetUpdatedAt(writableTime(u.UpdatedAt)).
 		SetIsDel(1)
 }
 
