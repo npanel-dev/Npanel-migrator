@@ -265,13 +265,13 @@ func (r *DryRunReport) checkNodePortModel(ctx context.Context, cfg db.Config) {
 // checkPermanentUsers 远期哨兵（永久）用户提示。
 func (r *DryRunReport) checkPermanentUsers(ctx context.Context, cfg db.Config) {
 	count, err := db.QueryScalar(ctx, cfg,
-		"SELECT COUNT(*) FROM user WHERE class_expire >= '2099-01-01' OR expire_in >= '2099-01-01'")
+		"SELECT COUNT(*) FROM user WHERE enable = 1 AND class_expire >= '2099-01-01' AND expire_in >= '2099-01-01'")
 	if err != nil {
 		return
 	}
 	if count > 0 {
 		r.add(SeverityInfo, "permanent_users",
-			fmt.Sprintf("存在 %d 个永久用户（class_expire/expire_in ≥ 2099），迁移后订阅到期时间将保留远期日期", count),
+			fmt.Sprintf("存在 %d 个永久用户（class_expire/expire_in 均为 2099 及以后的远期哨兵）：有可匹配套餐的保留订阅、到期于 2099-12-31，无套餐的只保留用户、不创建订阅", count),
 			count, nil)
 	}
 }

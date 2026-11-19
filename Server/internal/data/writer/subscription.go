@@ -43,10 +43,15 @@ func WriteSubscriptions(
 	written := 0
 	planCache := make(map[int64]*ent.ProxySubscribe)
 	migrationAnchor := time.Now()
+	guard := &timeGuard{}
 
 	for _, s := range subs {
 		// status=4（已扣除）：跳过（方案 6.3.2）。
 		if s.Status == 4 {
+			continue
+		}
+		// 源端永久订阅：只保留用户，不创建订阅。
+		if s.Permanent {
 			continue
 		}
 
@@ -84,7 +89,7 @@ func WriteSubscriptions(
 
 		// 映射目标 status。
 		npanelStatus := mapStatus(s.Status)
-		expireTime := importedSubscriptionExpireTime(s.ExpireTime, migrationAnchor)
+		startTime, createdAt, expireTime := guard.adjustSubscription(s, migrationAnchor)
 
 		// 订单关联：若存在则映射，否则填 0（NPanel order_id 非外键，允许 0）。
 		var orderID int64 = 0
@@ -101,8 +106,8 @@ func WriteSubscriptions(
 			SetOrderID(orderID).
 			SetNodeGroupID(targetPlanNodeGroupID(targetPlan)).
 			SetGroupLocked(false).
-			SetStartTime(s.StartTime).
-			SetCreatedAt(s.CreatedAt).
+			SetStartTime(startTime).
+			SetCreatedAt(createdAt).
 			SetExpireTime(expireTime).
 			SetTraffic(s.TrafficBytes).
 			SetDownload(s.DownloadBytes).
@@ -212,7 +217,7 @@ func writeSubscriptionsBulkTx(
 
 	trialTokens := make([]string, 0, len(subs))
 	for _, sub := range subs {
-		if sub.Status == 4 || !sub.NeedsTrial {
+		if sub.Status == 4 || sub.Permanent || !sub.NeedsTrial {
 			continue
 		}
 		userID, ok := sourceMap.UserIDs[sub.UserSourceID]
@@ -241,8 +246,14 @@ func writeSubscriptionsBulkTx(
 	builders := make([]*ent.ProxyUserSubscribeCreate, 0, len(subs))
 	createSources := make([]*canonical.UserSubscription, 0, len(subs))
 	mappings := make([]checkpoint.EntityMapping, 0, len(subs))
+	guard := &timeGuard{}
 	for _, sub := range subs {
 		if sub.Status == 4 {
+			mappings = append(mappings, checkpoint.EntityMapping{SourceID: sub.SourceID, TargetID: 0})
+			continue
+		}
+		// 源端永久订阅：只保留用户，不创建订阅；记录 SourceID→0 便于审计。
+		if sub.Permanent {
 			mappings = append(mappings, checkpoint.EntityMapping{SourceID: sub.SourceID, TargetID: 0})
 			continue
 		}
@@ -262,8 +273,13 @@ func writeSubscriptionsBulkTx(
 				continue
 			}
 			plan := planCache[trial.SubscribeID]
-			expireTime := subscriptionExpireTime(
-				trialAnchor, trial.DurationUnit, trial.DurationValue,
+			trialStart := guard.sanitize(
+				sub.SourceID, "trial_start_time", trialAnchor, migrationTimeFloor,
+			)
+			expireTime := guard.sanitize(
+				sub.SourceID, "trial_expire_time",
+				subscriptionExpireTime(trialStart, trial.DurationUnit, trial.DurationValue),
+				trialStart,
 			)
 			builders = append(builders, tx.Client.ProxyUserSubscribe.Create().
 				SetUserID(userID).
@@ -271,8 +287,8 @@ func writeSubscriptionsBulkTx(
 				SetSubscribeID(plan.ID).
 				SetNodeGroupID(targetPlanNodeGroupID(plan)).
 				SetGroupLocked(false).
-				SetStartTime(trialAnchor).
-				SetCreatedAt(trialAnchor).
+				SetStartTime(trialStart).
+				SetCreatedAt(trialStart).
 				SetExpireTime(expireTime).
 				SetTraffic(plan.Traffic).
 				SetDownload(0).
@@ -287,7 +303,7 @@ func writeSubscriptionsBulkTx(
 
 		subscribeID := sourceMap.PlanIDs[sub.PlanSourceID]
 		plan := planCache[subscribeID]
-		expireTime := importedSubscriptionExpireTime(sub.ExpireTime, trialAnchor)
+		startTime, createdAt, expireTime := guard.adjustSubscription(sub, trialAnchor)
 		orderID := int64(0)
 		if sub.OrderSourceID != 0 {
 			orderID = sourceMap.OrderIDs[sub.OrderSourceID]
@@ -299,8 +315,8 @@ func writeSubscriptionsBulkTx(
 			SetOrderID(orderID).
 			SetNodeGroupID(targetPlanNodeGroupID(plan)).
 			SetGroupLocked(false).
-			SetStartTime(sub.StartTime).
-			SetCreatedAt(sub.CreatedAt).
+			SetStartTime(startTime).
+			SetCreatedAt(createdAt).
 			SetExpireTime(expireTime).
 			SetTraffic(sub.TrafficBytes).
 			SetDownload(sub.DownloadBytes).
@@ -324,7 +340,7 @@ func writeSubscriptionsBulkTx(
 
 	trialTargetIDs := make([]int64, 0, len(builders))
 	for _, sub := range subs {
-		if !sub.NeedsTrial || sub.Status == 4 {
+		if !sub.NeedsTrial || sub.Status == 4 || sub.Permanent {
 			continue
 		}
 		if existingID := existingTrials[trialToken(sourceMap.UserIDs[sub.UserSourceID])]; existingID > 0 {
@@ -334,7 +350,7 @@ func writeSubscriptionsBulkTx(
 	if len(builders) > 0 {
 		created, err := tx.Client.ProxyUserSubscribe.CreateBulk(builders...).Save(ctx)
 		if err != nil {
-			return 0, err
+			return 0, subscriptionBulkError(err, createSources, guard)
 		}
 		if len(created) != len(createSources) {
 			return 0, fmt.Errorf(
@@ -421,8 +437,13 @@ func writeTrialSubscription(
 		return false, nil
 	}
 
-	startTime := migrationAnchor
-	expireTime := subscriptionExpireTime(startTime, trial.DurationUnit, trial.DurationValue)
+	guard := &timeGuard{}
+	startTime := guard.sanitize(userID, "trial_start_time", migrationAnchor, migrationTimeFloor)
+	expireTime := guard.sanitize(
+		userID, "trial_expire_time",
+		subscriptionExpireTime(startTime, trial.DurationUnit, trial.DurationValue),
+		startTime,
+	)
 	_, err = client.ProxyUserSubscribe.Create().
 		SetUserID(userID).
 		SetOrderID(0).
@@ -430,7 +451,7 @@ func writeTrialSubscription(
 		SetNodeGroupID(targetPlanNodeGroupID(targetPlan)).
 		SetGroupLocked(false).
 		SetStartTime(startTime).
-		SetCreatedAt(migrationAnchor).
+		SetCreatedAt(startTime).
 		SetExpireTime(expireTime).
 		SetTraffic(targetPlan.Traffic).
 		SetDownload(0).

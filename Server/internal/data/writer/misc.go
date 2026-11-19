@@ -25,8 +25,8 @@ func WriteCoupons(ctx context.Context, client *ent.Client, coupons []*canonical.
 			SetExpireTime(c.ExpireTime).
 			SetEnable(c.Enable).
 			SetSubscribe(c.Subscribe).
-			SetCreatedAt(c.CreatedAt).
-			SetUpdatedAt(c.UpdatedAt)
+			SetCreatedAt(writableTime(c.CreatedAt)).
+			SetUpdatedAt(writableTime(c.UpdatedAt))
 		if err := setSignedIntegerBuilderField(builder, "SetCount", int64(c.Count)); err != nil {
 			continue
 		}
@@ -51,8 +51,8 @@ func WriteNotices(ctx context.Context, client *ent.Client, notices []*canonical.
 			SetContent(n.Content).
 			SetShow(n.Show).
 			SetPinned(n.Pinned).
-			SetCreatedAt(n.CreatedAt).
-			SetUpdatedAt(n.UpdatedAt).
+			SetCreatedAt(writableTime(n.CreatedAt)).
+			SetUpdatedAt(writableTime(n.UpdatedAt)).
 			Save(ctx)
 		if err != nil {
 			continue
@@ -79,8 +79,8 @@ func WriteTickets(ctx context.Context, client *ent.Client, tickets []*canonical.
 			SetDescription(t.Description).
 			SetUserID(npanelUserID).
 			SetStatus(t.Status).
-			SetCreatedAt(t.CreatedAt).
-			SetUpdatedAt(t.UpdatedAt).
+			SetCreatedAt(writableTime(t.CreatedAt)).
+			SetUpdatedAt(writableTime(t.UpdatedAt)).
 			Save(ctx)
 		if err != nil {
 			continue // ID 冲突跳过
@@ -96,7 +96,7 @@ func WriteTickets(ctx context.Context, client *ent.Client, tickets []*canonical.
 				SetFrom(f.From).
 				SetType(f.Type).
 				SetContent(f.Content).
-				SetCreatedAt(f.CreatedAt).
+				SetCreatedAt(writableTime(f.CreatedAt)).
 				Save(ctx)
 			if err != nil {
 				continue
@@ -129,8 +129,8 @@ func WriteNodeGroups(ctx context.Context, client *ent.Client, groups []*canonica
 			SetIsExpiredGroup(false).
 			SetExpiredDaysLimit(7).
 			SetSpeedLimit(0).
-			SetCreatedAt(g.CreatedAt).
-			SetUpdatedAt(g.UpdatedAt).
+			SetCreatedAt(writableTime(g.CreatedAt)).
+			SetUpdatedAt(writableTime(g.UpdatedAt)).
 			Save(ctx)
 		if err != nil {
 			continue
@@ -153,8 +153,8 @@ func WriteNodes(ctx context.Context, client *ent.Client, nodes []*canonical.Serv
 			SetServerAddr(n.Host).
 			SetSort(n.Sort).
 			SetProtocol(n.RawProtocol).
-			SetCreatedAt(n.CreatedAt).
-			SetUpdatedAt(n.UpdatedAt).
+			SetCreatedAt(writableTime(n.CreatedAt)).
+			SetUpdatedAt(writableTime(n.UpdatedAt)).
 			Save(ctx)
 		if err != nil {
 			continue
@@ -171,8 +171,8 @@ func WriteNodes(ctx context.Context, client *ent.Client, nodes []*canonical.Serv
 			SetEnabled(n.Show).
 			SetNodeGroupIds(resolveNodeGroupIDs(n.GroupSourceIDs, sourceMap)).
 			SetSort(n.Sort).
-			SetCreatedAt(n.CreatedAt).
-			SetUpdatedAt(n.UpdatedAt).
+			SetCreatedAt(writableTime(n.CreatedAt)).
+			SetUpdatedAt(writableTime(n.UpdatedAt)).
 			Save(ctx)
 		if err != nil {
 			continue

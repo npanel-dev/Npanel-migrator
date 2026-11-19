@@ -14,6 +14,10 @@ import (
 //   - "1989-06-04 00:05:00" 等 2000 年前的日期：空/无效/已过期，不是永久。
 //   - 2099/3001 等远期日期：永久有效（面板无真永久字段，用远期哨兵表示）。
 
+// permanentSubscriptionExpireTime 是永久订阅写入目标库时的到期时间。
+// NPanel 没有真正的永久订阅语义，用远期上限表示"永久有效"。
+var permanentSubscriptionExpireTime = time.Date(2099, 12, 31, 23, 59, 59, 0, time.UTC)
+
 type expireClass int
 
 const (

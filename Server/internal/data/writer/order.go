@@ -58,8 +58,8 @@ func newOrderBuilder(
 		SetStatus(int8(o.Status)).
 		SetNillableMethod(nilIfEmpty(o.PaymentMethod)).
 		SetNillableTradeNo(nilIfEmpty(o.TradeNo)).
-		SetCreatedAt(o.CreatedAt).
-		SetUpdatedAt(o.UpdatedAt)
+		SetCreatedAt(writableTime(o.CreatedAt)).
+		SetUpdatedAt(writableTime(o.UpdatedAt))
 	if o.PlanSourceID != 0 {
 		if subID, ok := sourceMap.PlanIDs[o.PlanSourceID]; ok {
 			builder.SetSubscribeID(subID)

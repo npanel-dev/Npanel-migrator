@@ -25,8 +25,8 @@ func WritePlans(ctx context.Context, client *ent.Client, plans []*canonical.Plan
 			SetShow(p.Show).
 			SetSell(p.Sell).
 			SetSort(p.Sort).
-			SetCreatedAt(p.CreatedAt).
-			SetUpdatedAt(p.UpdatedAt)
+			SetCreatedAt(writableTime(p.CreatedAt)).
+			SetUpdatedAt(writableTime(p.UpdatedAt))
 		if groupID := resolveSingleNodeGroupID(p.GroupSourceID, sourceMap); groupID > 0 {
 			builder.SetNodeGroupID(groupID)
 			builder.SetNodeGroupIds([]int64{groupID})

@@ -24,7 +24,9 @@ import (
 //   - 任一到期字段命中 1989 哨兵或已过 → NeedsTrial（与 v2board 已过期用户一致）。
 //   - 套餐优先取最近一次 bought 的 shop，无 bought 按 shop.content.class == user.class
 //     匹配最新商品；仍无 → NeedsTrial。
-//   - 两个到期字段均为永久哨兵（2099/3001）→ 源端永久（ExpireTime=nil，writer 转+1月）。
+//   - 两个到期字段均为永久哨兵（2099/3001）→ 源端永久：有可匹配套餐则保留订阅、
+//     到期时间写 2099-12-31 23:59:59；无套餐则只保留用户、不创建订阅
+//     （Permanent=true，writer 跳过并记录 SourceID→0 的映射）。
 func ExtractSubscriptionsAtPoolUntil(
 	ctx context.Context,
 	pool *sql.DB,
@@ -120,6 +122,11 @@ func scanSubscriptionAt(
 	planID, sourcePeriod, needsTrial := deriveSubscriptionPlan(
 		active, class.Int64, shopID.Int64, classShops,
 	)
+	expireTime, skipSubscription := resolvePermanentExpiry(expireTime, planID)
+	if skipSubscription {
+		// 永久且无套餐：只保留用户，不创建订阅。
+		needsTrial = false
+	}
 
 	startTime := unixToTime(boughtTime.Int64)
 	if startTime.IsZero() {
@@ -145,9 +152,25 @@ func scanSubscriptionAt(
 		UploadBytes:   upload.Int64,
 		DownloadBytes: download.Int64,
 		Status:        1,
+		Permanent:     skipSubscription,
 		NeedsTrial:    needsTrial,
 		SourcePeriod:  conditionalPeriod(needsTrial, sourcePeriod),
 	}, nil
+}
+
+// resolvePermanentExpiry 决定"源端永久订阅"在目标库的落地方式（纯函数，便于单测）：
+//   - 非永久（expireTime 非 nil）→ 原样返回，不跳过；
+//   - 永久且有可匹配套餐 → 保留订阅，到期时间落到远期上限；
+//   - 永久且无套餐 → 跳过订阅（只保留用户）。
+func resolvePermanentExpiry(expireTime *time.Time, planID int64) (*time.Time, bool) {
+	if expireTime != nil {
+		return expireTime, false
+	}
+	if planID > 0 {
+		farFuture := permanentSubscriptionExpireTime
+		return &farFuture, false
+	}
+	return nil, true
 }
 
 // deriveSubscriptionPlan 订阅的套餐推导（纯函数，便于单测）：
